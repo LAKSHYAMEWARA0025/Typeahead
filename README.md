@@ -194,6 +194,7 @@ curl "http://127.0.0.1:8000/trending?limit=10"
 | `CACHE_NODE_COUNT` | `3` | Simulated nodes when `REDIS_NODES` is unset |
 | `CACHE_VNODES` | `150` | Virtual nodes per physical node on the ring |
 | `CACHE_TTL_SECONDS` | `60` | Cache entry TTL |
+| `CACHE_NODE_COOLDOWN_SECONDS` | `5` | Circuit breaker: skip a failed cache node for this long before re-probing |
 | `MAX_SUGGESTIONS` | `10` | Suggestions returned |
 | `BATCH_SIZE` | `100` | Flush when buffer reaches this many distinct queries |
 | `FLUSH_INTERVAL_SECONDS` | `5` | Flush at least this often |

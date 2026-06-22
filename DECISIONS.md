@@ -119,6 +119,14 @@ A system that suggests popular search queries as the user types, records searche
 
 ---
 
+### D16 — Cache resilience: fail-safe operations + per-node circuit breaker
+- **Choice:** every cache operation is wrapped so a Redis node failure **degrades gracefully** — a failed read becomes a miss (the caller reads the DB), a failed write/invalidate is skipped; the request never 500s. A per-node **circuit breaker** (`CACHE_NODE_COOLDOWN_SECONDS`, default 5s) skips a node that just errored so we don't pay the socket timeout on every request, then auto-probes and recovers after the cooldown. The Redis client uses 1s connect/read timeouts so a dead node fails fast.
+- **Why:** makes the PACELC "favour availability on cache failure" stance *real* — the cache is a pure optimization, so losing a node costs only latency (extra DB reads), not correctness or uptime.
+- **Verified live:** killed a running Redis node — `/suggest` for its prefixes returned HTTP 200 from the DB; the first request was ~1s (trips the breaker), subsequent ones ~4 ms; `/health` stayed instant; the node auto-recovered to cache hits after restart + cooldown.
+- **Trade-off:** a tripped node serves uncached (DB) reads during its cooldown window; the cooldown bounds the repeated-timeout cost. Resolves the gap previously noted in QUESTIONS-ANSWERS §15/§20.
+
+---
+
 ## Milestone Status
 - [x] M1 — Dataset load + basic suggestion API
 - [x] M2 — React frontend (search box, dropdown, keyboard nav, trending)

@@ -49,6 +49,11 @@ CACHE_VNODES = int(os.getenv("CACHE_VNODES", "150"))
 # How long a cached suggestion list stays valid, in seconds.
 CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "60"))
 
+# Circuit breaker: after a node errors, skip it (serve from DB) for this many
+# seconds before probing it again — avoids paying the socket timeout on every
+# request to a down node.
+CACHE_NODE_COOLDOWN_SECONDS = float(os.getenv("CACHE_NODE_COOLDOWN_SECONDS", "5"))
+
 # --- Suggestion behaviour ----------------------------------------------------
 MAX_SUGGESTIONS = int(os.getenv("MAX_SUGGESTIONS", "10"))
 

@@ -71,7 +71,14 @@ class RedisNode:
     def __init__(self, url: str) -> None:
         import redis  # imported lazily so the app runs without redis configured
 
-        self._client = redis.Redis.from_url(url, decode_responses=True)
+        # Short timeouts so a dead/slow node fails fast and we degrade to the DB,
+        # instead of hanging the request. retry_on_timeout off — we handle failure.
+        self._client = redis.Redis.from_url(
+            url,
+            decode_responses=True,
+            socket_connect_timeout=1.0,
+            socket_timeout=1.0,
+        )
 
     def get(self, key: str) -> str | None:
         return self._client.get(key)
@@ -95,7 +102,7 @@ class RedisNode:
 # --- Manager -----------------------------------------------------------------
 class CacheManager:
     def __init__(self) -> None:
-        self.stats = {"hits": 0, "misses": 0, "sets": 0, "invalidations": 0}
+        self.stats = {"hits": 0, "misses": 0, "sets": 0, "invalidations": 0, "errors": 0}
 
         if config.USING_REAL_REDIS:
             # One logical node per Redis URL. Label them node-0, node-1, ...
@@ -110,34 +117,67 @@ class CacheManager:
 
         self.ring = ConsistentHashRing(self._node_ids, vnodes=config.CACHE_VNODES)
 
+        # Circuit breaker: node_id -> epoch time until which we skip the node.
+        self._unhealthy_until: dict[str, float] = {nid: 0.0 for nid in self._node_ids}
+
+    def _is_up(self, node_id: str) -> bool:
+        """False while a node is in its cooldown window after a failure."""
+        return time.time() >= self._unhealthy_until.get(node_id, 0.0)
+
+    def _trip(self, node_id: str) -> None:
+        """Mark a node down for the cooldown period and count the error."""
+        self._unhealthy_until[node_id] = time.time() + config.CACHE_NODE_COOLDOWN_SECONDS
+        self.stats["errors"] += 1
+
     # -- core cache-aside operations --
+    # Every op is fail-safe: if the owning node is down (Redis error), we DEGRADE
+    # gracefully — a failed read becomes a miss (caller falls back to the DB), a
+    # failed write/invalidate is skipped. The request never 500s on a cache fault.
     def get(self, prefix: str) -> list[dict] | None:
         node_id = self.ring.get_node(prefix)
         if node_id is None:
             return None
-        raw = self._backends[node_id].get(_key(prefix))
+        if not self._is_up(node_id):
+            self.stats["misses"] += 1   # node in cooldown -> skip fast -> read DB
+            return None
+        try:
+            raw = self._backends[node_id].get(_key(prefix))
+        except Exception:
+            self._trip(node_id)         # node unavailable -> trip breaker -> read DB
+            return None
         if raw is None:
             self.stats["misses"] += 1
             return None
+        try:
+            result = json.loads(raw)
+        except Exception:
+            self.stats["errors"] += 1   # corrupt entry -> treat as miss
+            return None
         self.stats["hits"] += 1
-        return json.loads(raw)
+        return result
 
     def set(self, prefix: str, suggestions: list[dict], ttl: int | None = None) -> None:
         node_id = self.ring.get_node(prefix)
-        if node_id is None:
-            return
-        self.stats["sets"] += 1
-        self._backends[node_id].set(
-            _key(prefix), json.dumps(suggestions), ttl or config.CACHE_TTL_SECONDS
-        )
+        if node_id is None or not self._is_up(node_id):
+            return                      # node down/cooling -> skip caching this read
+        try:
+            self._backends[node_id].set(
+                _key(prefix), json.dumps(suggestions), ttl or config.CACHE_TTL_SECONDS
+            )
+            self.stats["sets"] += 1
+        except Exception:
+            self._trip(node_id)         # cache write failed; the request still succeeds
 
     def invalidate(self, prefix: str) -> None:
         """Delete one prefix's cached entry (called at batch-flush time)."""
         node_id = self.ring.get_node(prefix)
-        if node_id is None:
-            return
-        self.stats["invalidations"] += 1
-        self._backends[node_id].delete(_key(prefix))
+        if node_id is None or not self._is_up(node_id):
+            return                      # node down -> TTL is the backstop
+        try:
+            self._backends[node_id].delete(_key(prefix))
+            self.stats["invalidations"] += 1
+        except Exception:
+            self._trip(node_id)         # invalidation failed; TTL is the backstop
 
     def invalidate_many(self, prefixes: set[str]) -> int:
         """Bulk invalidate (deduplicated) — used by the batch writer on flush."""
@@ -148,7 +188,10 @@ class CacheManager:
     def clear(self) -> None:
         """Flush every node's keyspace (used to reset between benchmark phases)."""
         for nid in self._node_ids:
-            self._backends[nid].clear()
+            try:
+                self._backends[nid].clear()
+            except Exception:
+                self.stats["errors"] += 1
 
     # -- introspection for /cache/debug and /health --
     def owner_of(self, prefix: str) -> str | None:
@@ -157,16 +200,30 @@ class CacheManager:
     def peek(self, prefix: str) -> bool:
         """Is this prefix currently cached on its owning node? (no stats mutation)"""
         node_id = self.ring.get_node(prefix)
-        if node_id is None:
+        if node_id is None or not self._is_up(node_id):
             return False
-        return self._backends[node_id].get(_key(prefix)) is not None
+        try:
+            return self._backends[node_id].get(_key(prefix)) is not None
+        except Exception:
+            self._trip(node_id)
+            return False  # node down -> report not-cached rather than erroring
 
     def hit_rate(self) -> float:
         total = self.stats["hits"] + self.stats["misses"]
         return round(self.stats["hits"] / total, 4) if total else 0.0
 
     def node_sizes(self) -> dict[str, int]:
-        return {nid: self._backends[nid].size() for nid in self._node_ids}
+        sizes: dict[str, int] = {}
+        for nid in self._node_ids:
+            if not self._is_up(nid):
+                sizes[nid] = -1  # in cooldown -> don't probe
+                continue
+            try:
+                sizes[nid] = self._backends[nid].size()
+            except Exception:
+                self._trip(nid)
+                sizes[nid] = -1  # node unreachable
+        return sizes
 
     def describe(self) -> dict:
         return {
