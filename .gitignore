@@ -1,0 +1,21 @@
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+
+# Local data & secrets
+backend/data/
+backend/.env
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+
+# Private study notes
+QUESTIONS-ANSWERS.md
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

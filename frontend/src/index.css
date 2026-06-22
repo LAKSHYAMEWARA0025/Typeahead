@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  /* Paper, with a ruled-ledger overlay locked to a 32px baseline grid. */
+  background-color: #f4efe6;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 31px,
+    rgba(199, 187, 166, 0.35) 31px 32px
+  );
+  background-attachment: fixed;
+  color: #23201b;
+  font-family: "Inter Variable", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Paper tooth: an almost-subliminal fractal grain so the stock reads as paper,
+   not flat screen-fill. 3.5% multiply only darkens — felt, not seen. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.035;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+/* Fraunces only for titles — optical size tuned to read scholarly, not high-contrast. */
+.title-serif {
+  font-family: "Fraunces Variable", Georgia, serif;
+  font-variation-settings: "opsz" 32, "wght" 480;
+  font-weight: 480;
+}
+
+/* Tabular, non-reflowing digits for all administrative numbers. */
+.nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Motion moment 1: catalog drawer sliding open (one card at a time). */
+@keyframes drawer-slide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Quiet replacement for a stamp: the response panel's blue rule drawing in. */
+@keyframes border-draw {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

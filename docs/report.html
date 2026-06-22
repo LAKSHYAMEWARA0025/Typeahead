@@ -1,0 +1,249 @@
+<!-- Project report source. Rendered to report.pdf via scripts (Playwright print-to-PDF). -->
+<meta charset="utf-8" />
+<title>Typeahead-HLD — Project Report</title>
+<style>
+  @page { size: A4; margin: 17mm 15mm 16mm; }
+  :root {
+    --ink: #1b2230; --body: #2b3340; --muted: #5b6472;
+    --read: #0d7c86; --write: #b06a12; --indigo: #2d3e63;
+    --rule: #d8dce3; --panel: #f6f7f9; --code: #eef1f4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    color: var(--body); font-size: 10.5pt; line-height: 1.5; margin: 0;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  h1, h2, h3 { color: var(--ink); line-height: 1.2; }
+  h2 {
+    font-size: 16pt; margin: 0 0 4pt; padding-bottom: 5pt;
+    border-bottom: 2px solid var(--indigo); page-break-before: always;
+  }
+  h2 .n { color: var(--read); font-variant-numeric: tabular-nums; }
+  h3 { font-size: 11.5pt; margin: 14pt 0 3pt; color: var(--indigo); }
+  p { margin: 0 0 7pt; }
+  ul, ol { margin: 0 0 8pt; padding-left: 18px; }
+  li { margin: 0 0 3pt; }
+  code { background: var(--code); padding: 1px 4px; border-radius: 3px; font-size: 9pt;
+         font-family: "Cascadia Code", Consolas, monospace; }
+  pre { background: var(--code); border: 1px solid var(--rule); border-radius: 5px;
+        padding: 8px 10px; font-size: 8.6pt; line-height: 1.45; overflow-x: auto;
+        font-family: "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 9pt; }
+  th, td { border: 1px solid var(--rule); padding: 4px 7px; text-align: left; vertical-align: top; }
+  th { background: var(--panel); color: var(--ink); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  figure { margin: 8pt 0; page-break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid var(--rule); border-radius: 5px; display: block; }
+  figcaption { font-size: 8.5pt; color: var(--muted); margin-top: 4pt; text-align: center; }
+  .read { color: var(--read); font-weight: 600; }
+  .write { color: var(--write); font-weight: 600; }
+  .pill { display: inline-block; font-size: 8pt; padding: 1px 7px; border-radius: 10px;
+          border: 1px solid var(--rule); color: var(--muted); }
+  .lead { font-size: 11pt; color: var(--muted); }
+  .kv { font-size: 9.5pt; }
+  .kv td:first-child { color: var(--muted); width: 34%; }
+
+  /* Cover */
+  .cover { height: 252mm; display: flex; flex-direction: column; justify-content: center; }
+  .cover .eyebrow { font-size: 10pt; letter-spacing: .28em; text-transform: uppercase; color: var(--read); margin-bottom: 10pt; }
+  .cover h1 { font-size: 34pt; margin: 0 0 6pt; letter-spacing: -0.5pt; }
+  .cover .sub { font-size: 13pt; color: var(--muted); margin-bottom: 26pt; }
+  .cover .meta { border-top: 2px solid var(--indigo); padding-top: 12pt; font-size: 9.5pt; color: var(--muted); max-width: 120mm; }
+  .cover .meta b { color: var(--ink); }
+  .toc { margin-top: 18pt; }
+  .toc div { display: flex; justify-content: space-between; border-bottom: 1px dotted var(--rule); padding: 3pt 0; font-size: 10pt; }
+  .toc .t { color: var(--ink); }
+  /* first section after cover should still page-break */
+  .nobreak { page-break-before: avoid; }
+</style>
+
+<!-- ============================= COVER ============================= -->
+<section class="cover">
+  <div class="eyebrow">High-Level Design · Project Report</div>
+  <h1>Search Typeahead System</h1>
+  <div class="sub">“Typeahead-HLD” — low-latency popular-query suggestions, served through a distributed cache with consistent hashing, recency-aware ranking, and batched writes.</div>
+  <div class="meta">
+    <table class="kv" style="border:0">
+      <tr><td style="border:0">Date</td><td style="border:0"><b>22 June 2026</b></td></tr>
+      <tr><td style="border:0">Stack</td><td style="border:0"><b>FastAPI (Python) · React + TypeScript · Redis ×3 · SQLite/PostgreSQL</b></td></tr>
+      <tr><td style="border:0">Dataset</td><td style="border:0"><b>English Wikipedia pageviews — 1,506,780 titles</b></td></tr>
+      <tr><td style="border:0">Scope</td><td style="border:0"><b>Suggestions API · search submission · distributed cache · trending/recency · batch writes</b></td></tr>
+    </table>
+    <div class="toc">
+      <div><span class="t">1 · Architecture</span><span>§1</span></div>
+      <div><span class="t">2 · Dataset source &amp; loading instructions</span><span>§2</span></div>
+      <div><span class="t">3 · API documentation</span><span>§3</span></div>
+      <div><span class="t">4 · Design choices &amp; trade-offs</span><span>§4</span></div>
+      <div><span class="t">5 · Performance report</span><span>§5</span></div>
+      <div><span class="t">Appendix · UI screenshots</span><span>A</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================= 1. ARCHITECTURE ============================= -->
+<h2><span class="n">1.</span> Architecture</h2>
+
+<p class="lead">Two journeys share one source of truth: a <span class="read">read path</span> that serves prefix suggestions through a distributed cache, and a <span class="write">write path</span> that records searches, batches them, and keeps the cache and ranking fresh.</p>
+
+<figure>
+  <img src="report-assets/architecture.png" alt="Architecture diagram" />
+  <figcaption>Figure 1 — Component &amp; data-flow diagram. Teal = read path, amber = write path, dashed = cache invalidation.</figcaption>
+</figure>
+
+<h3>Components</h3>
+<ul>
+  <li><b>React UI</b> — debounced search box, live suggestion dropdown (keyboard-navigable), trending section, dummy-response display.</li>
+  <li><b>FastAPI backend</b> — exposes <code>/suggest</code>, <code>/search</code>, <code>/trending</code>, <code>/cache/debug</code>, <code>/health</code>. Stateless request handling; one process holds the batch buffer and recency tracker.</li>
+  <li><b>Distributed cache</b> — several <i>logical</i> Redis nodes. A <b>consistent-hash ring</b> maps each prefix key to exactly one node. Cache-aside reads; TTL + flush-time invalidation.</li>
+  <li><b>Primary store</b> — a single SQL table <code>queries(query, count, last_searched_at)</code> on PostgreSQL (production) or SQLite (local fallback). Source of truth for query→count.</li>
+  <li><b>Batch writer</b> — in-memory aggregation buffer; flushes to the DB in one transaction on size or time; invalidates affected cache prefixes and feeds the recency tracker.</li>
+  <li><b>Recency tracker</b> — in-memory, exponentially-decaying score per query; powers trending and recency-aware ranking.</li>
+</ul>
+
+<h3>Read path (typing a prefix)</h3>
+<ol>
+  <li>UI debounces input (250 ms) and calls <code>GET /suggest?q=&lt;prefix&gt;</code>; older in-flight requests are aborted.</li>
+  <li>Backend normalizes the prefix (trim + lowercase).</li>
+  <li><b>Cache-aside:</b> the ring maps the prefix to one Redis node; we <code>GET suggest:&lt;prefix&gt;</code>. <span class="read">Hit</span> → return immediately.</li>
+  <li><span class="write">Miss</span> → index <b>range-scan</b> the DB for the top-50 prefix matches by count, blend with recency, take top 10, then populate the cache with a TTL.</li>
+</ol>
+
+<h3>Write path (submitting a search)</h3>
+<ol>
+  <li>UI calls <code>POST /search</code>; backend returns the dummy <code>{"message":"Searched"}</code> immediately and <b>buffers</b> the query (no synchronous DB write).</li>
+  <li>On a <b>flush</b> (buffer reaches <code>BATCH_SIZE</code>, or every <code>FLUSH_INTERVAL_SECONDS</code>): aggregated counts are written in one transaction, the recency tracker is updated, and the affected cache prefixes are invalidated.</li>
+</ol>
+
+<!-- ============================= 2. DATASET ============================= -->
+<h2><span class="n">2.</span> Dataset source &amp; loading instructions</h2>
+
+<h3>Source</h3>
+<p>English <b>Wikipedia pageviews</b> hourly dump from <code>dumps.wikimedia.org/other/pageviews/</code>. Each line is <code>domain page_title view_count response_bytes</code>. The assignment explicitly permits page titles with a count; pageviews provide both with no login and the counts built in.</p>
+
+<h3>How counts are derived</h3>
+<p>The loader keeps only English Wikipedia (<code>en</code>, <code>en.m</code>), drops namespaced/special pages (<code>File:</code>, <code>Special:</code>, <code>Main Page</code>, …), URL-decodes and lowercases titles (underscores → spaces), and <b>sums view counts</b> per normalized title. This yields a clean <code>query, count</code> table of <b>1,506,780 distinct titles</b> (well above the 100k minimum).</p>
+
+<h3>Where it is stored</h3>
+<ul>
+  <li>Raw download: <code>backend/data/raw/pageviews.gz</code> (git-ignored).</li>
+  <li>Loaded data: the <code>queries</code> table in <code>backend/data/typeahead.db</code> (SQLite) — or PostgreSQL if <code>DATABASE_URL</code> is set.</li>
+</ul>
+
+<h3>Loading instructions</h3>
+<pre># from backend/ with the virtualenv active (bash / git-bash / macOS / Linux)
+mkdir -p data/raw
+curl -L -o data/raw/pageviews.gz \
+  "https://dumps.wikimedia.org/other/pageviews/2024/2024-01/pageviews-20240115-120000.gz"
+python -m scripts.load_dataset --pageviews-file data/raw/pageviews.gz
+# optional:  --top 300000   keep only the most-viewed 300k titles</pre>
+<pre># Windows PowerShell equivalents for the first two lines
+New-Item -ItemType Directory -Force data/raw
+curl.exe -L -o data/raw/pageviews.gz "https://dumps.wikimedia.org/other/pageviews/2024/2024-01/pageviews-20240115-120000.gz"</pre>
+<p>No download? <code>python -m scripts.make_sample --n 120000</code> generates a synthetic 120k-row dataset. The loader also accepts AOL search logs via <code>--aol-file</code> / <code>--aol-dir</code>.</p>
+
+<!-- ============================= 3. API ============================= -->
+<h2><span class="n">3.</span> API documentation</h2>
+
+<table>
+  <tr><th>Method &amp; path</th><th>Purpose</th><th>Behaviour</th></tr>
+  <tr><td><code>GET /suggest?q=&lt;prefix&gt;&amp;ranking=recency|basic</code></td><td>Fetch suggestions</td><td>Up to 10 prefix matches. <code>recency</code> (default) = count + recency blend; <code>basic</code> = count only.</td></tr>
+  <tr><td><code>POST /search</code></td><td>Submit a search</td><td>Returns <code>{"message":"Searched",…}</code>; buffers the query for a batched write.</td></tr>
+  <tr><td><code>GET /trending?limit=10</code></td><td>Trending queries</td><td>Ranked by decayed recency (falls back to all-time count when idle).</td></tr>
+  <tr><td><code>GET /cache/debug?prefix=&lt;x&gt;</code></td><td>Debug cache routing</td><td>Shows the owning node and hit/miss for the prefix.</td></tr>
+  <tr><td><code>GET /health</code></td><td>Health + metrics</td><td>Rows, cache stats/hit-rate/node sizes, batch reduction, recency stats.</td></tr>
+  <tr><td><code>POST /admin/flush</code></td><td>Force a batch flush</td><td>For demos/tests.</td></tr>
+  <tr><td><code>POST /admin/cache/clear</code></td><td>Clear all cache nodes</td><td>For benchmark resets.</td></tr>
+</table>
+
+<h3>Examples</h3>
+<pre>$ curl "http://127.0.0.1:8000/suggest?q=new%20y"
+{"query":"new y","ranking":"recency","suggestions":[
+  {"query":"new york city","count":742,"score":...,"recency":...},
+  {"query":"new york (state)","count":237, ...}, ... ]}
+
+$ curl -X POST http://127.0.0.1:8000/search \
+       -H "Content-Type: application/json" -d '{"query":"iphone 15"}'
+{"message":"Searched","query":"iphone 15","buffered":true}
+
+$ curl "http://127.0.0.1:8000/cache/debug?prefix=london"
+{"prefix":"london","owner_node":"node-2","status":"hit","all_nodes":["node-0","node-1","node-2"]}</pre>
+<p>Interactive API docs (Swagger UI) are auto-generated at <code>/docs</code>.</p>
+
+<!-- ============================= 4. DESIGN ============================= -->
+<h2><span class="n">4.</span> Design choices &amp; trade-offs</h2>
+
+<h3>Key decisions</h3>
+<ul>
+  <li><b>Prefix lookup = index range-scan.</b> “starts with prefix” is expressed as <code>query &gt;= 'iph' AND query &lt; 'ipi'</code>, which uses the B-tree index on <i>both</i> SQLite and Postgres (plain case-insensitive <code>LIKE</code> can’t use the index in SQLite). Rows are stored lowercased, making matching case-insensitive for free.</li>
+  <li><b>Cache-aside.</b> Check cache → on miss read DB → populate. Resilient: if the cache is unavailable, suggestions still work (just slower). Trade-off: first read of a cold prefix pays the DB cost.</li>
+  <li><b>Consistent hashing for the cache.</b> Sharding (not replication) of the prefix keyspace across nodes; adding/removing a node remaps only ~1/N of keys vs ~all for <code>hash % N</code>. Trade-off: more machinery than a single cache, far better elasticity.</li>
+  <li><b>Invalidation at the batch-flush boundary, not per-search.</b> Per-search invalidation would be a cache-delete storm and is pointless while the DB count is still buffered. Invalidating once per flush (deduped by prefix) refreshes exactly when DB truth changes.</li>
+  <li><b>Batch writes via in-memory aggregation.</b> Searches are buffered and summed; flushed on size or time in one transaction. ~667× fewer DB writes. <b>Failure trade-off:</b> an ungraceful crash loses the un-flushed buffer (bounded to seconds of approximate counts); we flush on graceful shutdown. Durable alternatives (WAL, Redis stream) were considered and rejected for simplicity.</li>
+  <li><b>Recency via exponential decay.</b> Each query keeps a score that halves every <code>RECENCY_HALF_LIFE_SECONDS</code>; ranking blends <code>count + W·recency</code>. Decay is what prevents a brief spike from ranking forever.</li>
+  <li><b>Cloud-first with local fallback.</b> Env vars select Supabase/Postgres + real Redis; absent them the app falls back to SQLite + in-process cache, so it runs anywhere with zero setup.</li>
+</ul>
+
+<h3>Consolidated trade-offs</h3>
+<table>
+  <tr><th>Lever</th><th>Choice</th><th>Freshness</th><th>Latency</th><th>Complexity</th></tr>
+  <tr><td>Reads</td><td>Cache-aside + 60s TTL</td><td>stale ≤ TTL / next flush</td><td>very low (hit ≈ memory)</td><td>low</td></tr>
+  <tr><td>Writes</td><td>Batch buffer (size/time)</td><td>counts lag ≤ flush interval</td><td>write returns instantly</td><td>medium</td></tr>
+  <tr><td>Recency</td><td>In-memory decayed score</td><td>seconds-fresh, decays</td><td>O(1) update</td><td>low–med</td></tr>
+  <tr><td>Invalidation</td><td>Per-flush, by prefix</td><td>fresh right after a flush</td><td>no delete storm</td><td>low</td></tr>
+  <tr><td>Distribution</td><td>Consistent hashing</td><td>—</td><td>balanced, minimal remap</td><td>medium</td></tr>
+</table>
+<p><b>Net position (PACELC):</b> in normal operation we favour <b>Latency over Consistency</b> — possibly-stale-but-fast cached suggestions and batched writes. The result is <b>eventual consistency</b> for popularity counts, bounded to seconds, which is appropriate for an approximate popularity feature.</p>
+
+<!-- ============================= 5. PERFORMANCE ============================= -->
+<h2><span class="n">5.</span> Performance report</h2>
+<p class="lead">Measured by <code>scripts/benchmark.py</code> against the running system (real Redis ×3, 1,506,780 rows). Latencies are end-to-end over HTTP on localhost, in milliseconds.</p>
+
+<h3>5.1 Suggestion latency (<code>GET /suggest</code>)</h3>
+<table>
+  <tr><th>Scenario</th><th class="num">n</th><th class="num">mean</th><th class="num">p50</th><th class="num">p95</th><th class="num">p99</th><th class="num">max</th></tr>
+  <tr><td>Cold (cache miss → DB)</td><td class="num">145</td><td class="num">15.78</td><td class="num">8.52</td><td class="num">44.72</td><td class="num">54.90</td><td class="num">65.83</td></tr>
+  <tr><td>Warm (cache hit)</td><td class="num">145</td><td class="num">8.44</td><td class="num">4.66</td><td class="num">26.17</td><td class="num">30.44</td><td class="num">30.83</td></tr>
+  <tr><td>Mixed workload (Zipfian, 3000)</td><td class="num">3000</td><td class="num">9.15</td><td class="num">5.75</td><td class="num">27.73</td><td class="num">31.06</td><td class="num">150.13</td></tr>
+</table>
+
+<h3>5.2 Cache hit rate &amp; DB read reduction</h3>
+<ul>
+  <li>Realistic Zipfian workload of <b>3,000</b> requests over 145 prefixes → <b>95.2%</b> hit rate (2,857 / 3,000).</li>
+  <li>Only <b>143</b> requests reached the DB — the cache cut DB reads <b>~21×</b> and shields the primary store from read load.</li>
+  <li>Warm p50 <b>4.66 ms</b> vs cold p50 <b>8.52 ms</b> (~1.8× faster on the median). On localhost the DB is already fast; against a <i>remote</i> Postgres each cold read pays network RTT, so the cache’s latency win would be far larger while the read-reduction stays the same.</li>
+</ul>
+
+<h3>5.3 Batch write reduction</h3>
+<ul>
+  <li><b>2,000</b> search submissions across 40 distinct queries → <b>3</b> DB flush operations.</li>
+  <li>Effective write reduction: <b>~667×</b> fewer DB writes via in-memory aggregation.</li>
+</ul>
+
+<h3>5.4 Consistent hashing</h3>
+<table>
+  <tr><th>Property</th><th>Consistent hashing</th><th>Naive <code>hash % N</code></th></tr>
+  <tr><td>Key balance across 3 nodes</td><td>33.1% / 34.5% / 32.4% (ideal 33.3%)</td><td>—</td></tr>
+  <tr><td>Keys remapped when adding a 4th node</td><td><b>24.9%</b> (≈ ideal 1/4)</td><td><b>75.1%</b></td></tr>
+  <tr><td>Keys remapped when a node fails</td><td>24.9% (only that node’s keys)</td><td>—</td></tr>
+</table>
+<p>150 virtual nodes per physical node keep load within ~1.5% of ideal; a topology change moves only ~1/N of keys instead of nearly all — so the DB isn’t stampeded when a cache node is added or lost.</p>
+
+<h3>5.5 Methodology</h3>
+<ul>
+  <li>Latency timed with <code>time.perf_counter()</code> around each HTTP call; percentiles by linear interpolation.</li>
+  <li>Hit rate and DB read/write counts derived from deltas of the counters exposed at <code>GET /health</code>.</li>
+  <li>Workload prefixes sampled with Zipf weights (<code>1/rank^1.1</code>) so popular prefixes repeat, mimicking real traffic.</li>
+  <li>Consistent-hashing figures are deterministic output of <code>scripts/hash_demo.py</code>.</li>
+</ul>
+
+<!-- ============================= APPENDIX ============================= -->
+<h2>Appendix · UI screenshots</h2>
+<figure>
+  <img src="screenshots/01-idle.png" alt="Idle state" />
+  <figcaption>Figure A1 — Idle: masthead, search input, and the trending list.</figcaption>
+</figure>
+<figure>
+  <img src="screenshots/02-dropdown.png" alt="Suggestions dropdown" />
+  <figcaption>Figure A2 — Live suggestions for the prefix “new y”, ranked by count, with the selected card pulled out.</figcaption>
+</figure>

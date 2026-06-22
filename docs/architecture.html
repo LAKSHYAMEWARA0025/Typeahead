@@ -1,0 +1,305 @@
+<title>Search Typeahead — Architecture</title>
+<style>
+  :root {
+    --ground: #141926;
+    --panel: #1C2336;
+    --panel-2: #222B41;
+    --text: #E6E9F2;
+    --muted: #8A93AB;
+    --read: #38D9D0;   /* read path  */
+    --write: #F6A13C;  /* write path */
+    --line: #2E3A57;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --sans: system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  .page {
+    background:
+      radial-gradient(1100px 600px at 75% -10%, rgba(56,217,208,0.07), transparent 60%),
+      radial-gradient(900px 500px at 10% 110%, rgba(246,161,60,0.06), transparent 55%),
+      var(--ground);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100%;
+    padding: 48px 28px 64px;
+  }
+
+  .shell { max-width: 1180px; margin: 0 auto; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    color: var(--read);
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-family: var(--sans);
+    font-weight: 680;
+    font-size: clamp(30px, 5vw, 52px);
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+    margin: 0 0 12px;
+  }
+  h1 .amp { color: var(--muted); font-weight: 400; }
+  .lede {
+    max-width: 60ch;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1.5;
+    margin: 0 0 28px;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 22px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-bottom: 22px;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 9px; }
+  .swatch { width: 26px; height: 0; border-top: 3px solid; border-radius: 2px; }
+  .swatch.read { border-color: var(--read); }
+  .swatch.write { border-color: var(--write); }
+  .swatch.inval { border-top-style: dashed; border-color: var(--write); }
+
+  .diagram-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.015), transparent);
+    padding: 8px;
+  }
+  svg.diagram { display: block; width: 100%; min-width: 880px; height: auto; }
+
+  /* SVG primitives */
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  .box.read { stroke: var(--read); }
+  .box.write { stroke: var(--write); }
+  .box.store { fill: var(--panel-2); stroke: #4B5A82; }
+  .t { font-family: var(--mono); fill: var(--text); }
+  .t.title { font-size: 15px; font-weight: 600; }
+  .t.sub { font-size: 12px; fill: var(--muted); }
+  .t.tag { font-size: 11px; fill: var(--muted); letter-spacing: 0.12em; }
+  .lbl-read { font-family: var(--mono); font-size: 11.5px; fill: var(--read); }
+  .lbl-write { font-family: var(--mono); font-size: 11.5px; fill: var(--write); }
+  .flow-read { stroke: var(--read); stroke-width: 2; fill: none; }
+  .flow-write { stroke: var(--write); stroke-width: 2; fill: none; }
+  .flow-inval { stroke: var(--write); stroke-width: 1.6; fill: none; stroke-dasharray: 5 5; opacity: 0.85; }
+  .ring-base { fill: none; stroke: var(--line); stroke-width: 2; }
+  .ring-ticks { fill: none; stroke: var(--read); stroke-width: 3; stroke-dasharray: 2.5 13; opacity: 0.7; transform-origin: 540px 188px; animation: spin 44s linear infinite; }
+  .node-dot { fill: var(--read); }
+  .node-dot.b { fill: #6FE0D9; }
+  .node-dot.c { fill: #2BB7AF; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ring-ticks { animation: none; } }
+
+  .cards {
+    margin-top: 40px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(248px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    padding: 18px 18px 16px;
+  }
+  .card .k {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    margin: 0 0 8px;
+  }
+  .card.read .k { color: var(--read); }
+  .card.write .k { color: var(--write); }
+  .card h3 { font-size: 16px; margin: 0 0 7px; font-weight: 620; }
+  .card p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+
+  .metrics {
+    margin-top: 34px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .metric { background: var(--ground); padding: 22px 20px; }
+  .metric .v { font-family: var(--mono); font-size: clamp(24px, 4vw, 34px); font-weight: 600; letter-spacing: -0.01em; }
+  .metric.read .v { color: var(--read); }
+  .metric.write .v { color: var(--write); }
+  .metric .l { margin-top: 6px; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+
+  footer { margin-top: 36px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+</style>
+
+<div class="page">
+  <div class="shell">
+    <p class="eyebrow">System Architecture</p>
+    <h1>Search Typeahead</h1>
+    <p class="lede">
+      Two journeys share one data store. The <strong style="color:var(--read)">read path</strong>
+      serves prefix suggestions through a distributed cache; the
+      <strong style="color:var(--write)">write path</strong> records searches, batches them,
+      and keeps the cache and recency ranking honest.
+    </p>
+
+    <div class="legend">
+      <span><i class="swatch read"></i> read path — suggestions</span>
+      <span><i class="swatch write"></i> write path — searches &amp; counts</span>
+      <span><i class="swatch inval"></i> cache invalidation on flush</span>
+    </div>
+
+    <div class="diagram-wrap">
+      <svg class="diagram" viewBox="0 0 1180 760" role="img"
+           aria-label="Architecture diagram of the search typeahead read and write paths">
+        <defs>
+          <marker id="ar-read" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#38D9D0"></path>
+          </marker>
+          <marker id="ar-write" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#F6A13C"></path>
+          </marker>
+        </defs>
+
+        <!-- ================= READ PATH (top band) ================= -->
+        <text x="40" y="86" class="t tag">READ PATH</text>
+
+        <!-- React UI (read) -->
+        <rect class="box read" x="40" y="150" width="156" height="72" rx="11"></rect>
+        <text x="118" y="180" text-anchor="middle" class="t title">React UI</text>
+        <text x="118" y="200" text-anchor="middle" class="t sub">debounced</text>
+
+        <!-- GET /suggest -->
+        <rect class="box read" x="256" y="150" width="172" height="72" rx="11"></rect>
+        <text x="342" y="180" text-anchor="middle" class="t title">GET /suggest</text>
+        <text x="342" y="200" text-anchor="middle" class="t sub">cache-aside</text>
+
+        <!-- ring -->
+        <circle class="ring-base" cx="540" cy="188" r="80"></circle>
+        <circle class="ring-ticks" cx="540" cy="188" r="80"></circle>
+        <circle class="node-dot"   cx="540" cy="108" r="6"></circle>
+        <circle class="node-dot b"  cx="609" cy="228" r="6"></circle>
+        <circle class="node-dot c"  cx="471" cy="228" r="6"></circle>
+        <text x="540" y="184" text-anchor="middle" class="t sub">consistent</text>
+        <text x="540" y="200" text-anchor="middle" class="t sub">hash ring</text>
+
+        <!-- Redis nodes -->
+        <rect class="box read" x="712" y="104" width="188" height="44" rx="9"></rect>
+        <text x="806" y="131" text-anchor="middle" class="t title" style="font-size:13px">redis node-0 · 6379</text>
+        <rect class="box read" x="712" y="166" width="188" height="44" rx="9"></rect>
+        <text x="806" y="193" text-anchor="middle" class="t title" style="font-size:13px">redis node-1 · 6380</text>
+        <rect class="box read" x="712" y="228" width="188" height="44" rx="9"></rect>
+        <text x="806" y="255" text-anchor="middle" class="t title" style="font-size:13px">redis node-2 · 6381</text>
+
+        <!-- read connectors -->
+        <path class="flow-read" d="M196,186 L252,186" marker-end="url(#ar-read)"></path>
+        <path class="flow-read" d="M428,186 L456,187" marker-end="url(#ar-read)"></path>
+        <path class="flow-read" d="M612,150 C660,128 678,126 708,126" marker-end="url(#ar-read)"></path>
+        <path class="flow-read" d="M620,188 L708,188" marker-end="url(#ar-read)"></path>
+        <path class="flow-read" d="M612,226 C660,248 678,250 708,250" marker-end="url(#ar-read)"></path>
+
+        <!-- miss -> store -->
+        <path class="flow-read" d="M560,268 C620,360 760,392 946,398" marker-end="url(#ar-read)"></path>
+        <text x="690" y="360" class="lbl-read">miss → primary store</text>
+
+        <!-- ================= PRIMARY STORE (shared) ================= -->
+        <rect class="box store" x="948" y="356" width="196" height="92" rx="12"></rect>
+        <text x="1046" y="388" text-anchor="middle" class="t title">Primary store</text>
+        <text x="1046" y="408" text-anchor="middle" class="t sub">Postgres · SQLite</text>
+        <text x="1046" y="426" text-anchor="middle" class="t sub">query → count</text>
+
+        <!-- ================= WRITE PATH (bottom band) ================= -->
+        <text x="40" y="500" class="t tag">WRITE PATH</text>
+
+        <!-- React UI (write) -->
+        <rect class="box write" x="40" y="540" width="156" height="72" rx="11"></rect>
+        <text x="118" y="570" text-anchor="middle" class="t title">React UI</text>
+        <text x="118" y="590" text-anchor="middle" class="t sub">submit search</text>
+
+        <!-- POST /search -->
+        <rect class="box write" x="256" y="540" width="172" height="72" rx="11"></rect>
+        <text x="342" y="570" text-anchor="middle" class="t title">POST /search</text>
+        <text x="342" y="590" text-anchor="middle" class="t sub">→ "Searched"</text>
+
+        <!-- Batch buffer -->
+        <rect class="box write" x="472" y="540" width="200" height="72" rx="11"></rect>
+        <text x="572" y="570" text-anchor="middle" class="t title">Batch buffer</text>
+        <text x="572" y="590" text-anchor="middle" class="t sub">aggregate {q → +n}</text>
+
+        <!-- Recency tracker -->
+        <rect class="box write" x="472" y="652" width="200" height="60" rx="11"></rect>
+        <text x="572" y="679" text-anchor="middle" class="t title">Recency tracker</text>
+        <text x="572" y="697" text-anchor="middle" class="t sub">decay · /trending · ranking</text>
+
+        <!-- write connectors -->
+        <path class="flow-write" d="M196,576 L252,576" marker-end="url(#ar-write)"></path>
+        <path class="flow-write" d="M428,576 L468,576" marker-end="url(#ar-write)"></path>
+        <path class="flow-write" d="M572,612 L572,648" marker-end="url(#ar-write)"></path>
+        <text x="584" y="638" class="lbl-write">feed</text>
+
+        <!-- flush -> store -->
+        <path class="flow-write" d="M672,572 C800,548 860,470 946,442" marker-end="url(#ar-write)"></path>
+        <text x="722" y="512" class="lbl-write">flush: size OR time</text>
+
+        <!-- invalidate prefixes on flush (dashed, up to redis) -->
+        <path class="flow-inval" d="M672,548 C760,470 700,300 706,258" marker-end="url(#ar-write)"></path>
+        <text x="700" y="470" class="lbl-write">invalidate prefixes</text>
+      </svg>
+    </div>
+
+    <!-- component cards -->
+    <div class="cards">
+      <div class="card read">
+        <p class="k">Read · 01</p>
+        <h3>Debounced UI</h3>
+        <p>Each settled prefix fires one request; newer keystrokes abort the older fetch, so stale responses never overwrite fresh ones.</p>
+      </div>
+      <div class="card read">
+        <p class="k">Read · 02</p>
+        <h3>Cache-aside</h3>
+        <p>Check cache first; on a miss read the DB, then populate with a TTL. If the cache is down, suggestions still work — just slower.</p>
+      </div>
+      <div class="card read">
+        <p class="k">Read · 03</p>
+        <h3>Consistent-hash ring</h3>
+        <p>150 virtual nodes per Redis node balance keys within ~1.5% of ideal; adding or losing a node remaps only ~1/N of prefixes, not all.</p>
+      </div>
+      <div class="card write">
+        <p class="k">Write · 04</p>
+        <h3>Batch buffer</h3>
+        <p>Searches aggregate in memory and flush on size <em>or</em> time. Repeated queries collapse into one <code>+n</code> — ~500× fewer DB writes.</p>
+      </div>
+      <div class="card write">
+        <p class="k">Write · 05</p>
+        <h3>Flush-time invalidation</h3>
+        <p>Invalidation happens once per flush — when DB truth actually changes — not per search, avoiding a cache-delete storm.</p>
+      </div>
+      <div class="card write">
+        <p class="k">Write · 06</p>
+        <h3>Recency tracker</h3>
+        <p>An exponentially-decaying score feeds <code>count + W×recency</code>, so recent spikes rank high then fade instead of ranking forever.</p>
+      </div>
+    </div>
+
+    <!-- metrics -->
+    <div class="metrics">
+      <div class="metric read"><div class="v">95.3%</div><div class="l">cache hit rate (Zipfian, cold start)</div></div>
+      <div class="metric read"><div class="v">~21×</div><div class="l">fewer DB reads under load</div></div>
+      <div class="metric read"><div class="v">~8 ms</div><div class="l">warm p50 suggestion latency</div></div>
+      <div class="metric write"><div class="v">~500×</div><div class="l">fewer DB writes via batching</div></div>
+    </div>
+
+    <footer>1,506,780 Wikipedia titles · FastAPI · Redis ×3 · React — see DECISIONS.md &amp; PERFORMANCE.md</footer>
+  </div>
+</div>

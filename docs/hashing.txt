@@ -1,0 +1,19 @@
+Consistent-hashing evidence — output of: python -m scripts.hash_demo
+Generated from app/consistent_hash.py (deterministic; md5 ring, 150 vnodes/node).
+============================================================
+Hashing 100,000 keys.
+
+Distribution across 3 nodes (consistent hashing, 150 vnodes):
+  node-0:  33,059  (33.06%)
+  node-1:  34,549  (34.55%)
+  node-2:  32,392  (32.39%)
+  ideal per node = 33.33%
+
+Add node-3 (3 -> 4 nodes):
+  consistent hashing remapped: 24,924 keys (24.92%)
+  theoretical ideal ~1/4    : 25.00%
+  naive hash % N remapped   : 75,092 keys (75.09%)  <-- almost everything
+
+Remove node-3 (4 -> 3 nodes, simulates a node failing):
+  consistent hashing remapped: 24,924 keys (24.92%)
+  (only keys that had landed on node-3 move; the rest are untouched)
